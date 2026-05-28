@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF Print Grid</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;1,9..144,300&display=swap');
+
+  :root {
+    --ink: #1a1814;
+    --paper: #f5f2ec;
+    --accent: #c94a1e;
+    --muted: #8a8278;
+    --border: #d4cfc5;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    padding: 2.5rem 3rem 2rem;
+    border-bottom: 1px solid #2e2b26;
+    display: flex;
+    align-items: baseline;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+  }
+
+  header h1 {
+    font-family: 'Fraunces', serif;
+    font-weight: 300;
+    font-size: 2rem;
+    color: var(--paper);
+    letter-spacing: -0.02em;
+  }
+
+  header span {
+    font-size: 0.75rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  main {
+    flex: 1;
+    padding: 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2.5rem;
+  }
+
+  .slots {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+  }
+
+  .slot {
+    aspect-ratio: 0.707;
+    background: #111009;
+    border: 1.5px dashed #2e2b26;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .slot:hover { border-color: var(--accent); background: #1a1208; }
+  .slot.has-file { border-style: solid; border-color: #3a3630; cursor: default; }
+  .slot.drag-over { border-color: var(--accent); background: #1a1208; }
+
+  .slot-number {
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    color: #3a3630;
+    position: absolute;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 2;
+  }
+
+  .slot-icon {
+    font-size: 2rem;
+    color: #2e2b26;
+    margin-bottom: 0.5rem;
+    transition: color 0.2s;
+  }
+
+  .slot:hover .slot-icon { color: var(--accent); }
+
+  .slot-label {
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    text-align: center;
+    padding: 0 1rem;
+  }
+
+  .slot-preview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #111009;
+    display: none;
+  }
+
+  .slot.has-file .slot-preview { display: block; }
+  .slot.has-file .slot-icon,
+  .slot.has-file .slot-label { display: none; }
+
+  .slot-remove {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 22px;
+    height: 22px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 50%;
+    font-size: 0.8rem;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    z-index: 10;
+  }
+
+  .slot.has-file .slot-remove { display: flex; }
+
+  .slot-filename {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(0,0,0,0.7);
+    color: #b0aba0;
+    font-size: 0.6rem;
+    padding: 0.3rem 0.5rem;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    display: none;
+    z-index: 2;
+  }
+
+  .slot.has-file .slot-filename { display: block; }
+
+  .slot input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+    z-index: 5;
+  }
+
+  .slot.has-file input[type="file"] { display: none; }
+
+  .slot-loading {
+    position: absolute;
+    inset: 0;
+    background: #111009;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    z-index: 6;
+  }
+
+  @keyframes pulse { 0%,100% { opacity: 0.4; } 50% { opacity: 1; } }
+  .slot-loading span { animation: pulse 1.2s infinite; }
+
+  .controls {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .btn-print {
+    padding: 0.75rem 2rem;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: opacity 0.2s;
+  }
+
+  .btn-print:hover { opacity: 0.85; }
+  .btn-print:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .info { font-size: 0.7rem; color: var(--muted); letter-spacing: 0.04em; line-height: 1.7; }
+  .status { font-size: 0.7rem; color: var(--muted); }
+
+  .threshold-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .threshold-row label { font-size: 0.7rem; color: var(--muted); letter-spacing: 0.06em; }
+
+  .threshold-row input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 140px;
+    height: 2px;
+    background: #2e2b26;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .threshold-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+  }
+
+  .threshold-row output { font-size: 0.7rem; color: var(--paper); min-width: 2rem; }
+
+  /* ── PRINT ─────────────────────────────────────────────────── */
+  @media print {
+    @page { size: A4 landscape; margin: 6mm; }
+
+    body, html { background: white !important; }
+    #app { display: none !important; }
+    #print-area {
+      display: grid !important;
+      width: 100%;
+      height: 100vh;
+    }
+  }
+
+  #print-area { display: none; }
+
+  .print-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .print-cell img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header>
+    <h1>PDF Print Grid</h1>
+    <span>do 4 plików · jedna strona A4 · przycinanie białego tła</span>
+  </header>
+
+  <main>
+    <div class="slots" id="slots"></div>
+
+    <div class="threshold-row">
+      <label>próg bieli</label>
+      <input type="range" id="threshold" min="200" max="255" value="240" step="1">
+      <output id="threshold-out">240</output>
+      <span class="info" style="margin-left:0.5rem">— piksele jaśniejsze od progu traktowane jako tło (do przycięcia)</span>
+    </div>
+
+    <div class="controls">
+      <button class="btn-print" id="btn-print" disabled>Drukuj / Podgląd wydruku</button>
+      <span class="status" id="status">Wgraj co najmniej 1 plik PDF</span>
+    </div>
+
+    <p class="info">
+      Przeciągnij pliki PDF na sloty lub kliknij aby wybrać.<br>
+      Białe marginesy są automatycznie przycinane — każda grafika wypełnia swoją ćwiartkę strony A4 poziomej.
+    </p>
+  </main>
+</div>
+
+<div id="print-area"></div>
+
+<script>
+/* ── suppress harmless PDF.js warnings ──────────────────── */
+const _warn = console.warn.bind(console);
+console.warn = (...a) => {
+  const s = typeof a[0] === 'string' ? a[0] : '';
+  if (s.includes('fake worker') || s.includes('TT:') || s.includes('Setting up fake')) return;
+  _warn(...a);
+};
+const _error = console.error.bind(console);
+console.error = (...a) => {
+  const s = typeof a[0] === 'string' ? a[0] : '';
+  if (s.includes('fake worker') || s.includes('Setting up fake')) return;
+  _error(...a);
+};
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ── state ───────────────────────────────────────────────── */
+const MAX = 4;
+const state = Array(MAX).fill(null); // { file, rawCanvas, croppedDataURL }
+
+const slotsEl   = document.getElementById('slots');
+const btnPrint  = document.getElementById('btn-print');
+const statusEl  = document.getElementById('status');
+const thrInput  = document.getElementById('threshold');
+const thrOut    = document.getElementById('threshold-out');
+
+/* ── build slots ─────────────────────────────────────────── */
+for (let i = 0; i < MAX; i++) buildSlot(i);
+
+function buildSlot(i) {
+  const existing = slotsEl.children[i];
+  if (existing) slotsEl.removeChild(existing);
+
+  const div = document.createElement('div');
+  div.className = 'slot';
+  div.dataset.index = i;
+  div.innerHTML = `
+    <span class="slot-number">0${i+1}</span>
+    <div class="slot-icon">+</div>
+    <div class="slot-label">PDF · przeciągnij lub kliknij</div>
+    <div class="slot-loading"><span>ładowanie…</span></div>
+    <img class="slot-preview" alt="">
+    <input type="file" accept="application/pdf">
+    <button class="slot-remove" title="Usuń">×</button>
+    <div class="slot-filename"></div>
+  `;
+
+  div.addEventListener('dragover',  e => { e.preventDefault(); div.classList.add('drag-over'); });
+  div.addEventListener('dragleave', () => div.classList.remove('drag-over'));
+  div.addEventListener('drop', e => {
+    e.preventDefault(); div.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type === 'application/pdf') loadPDF(i, f);
+  });
+
+  div.querySelector('input[type="file"]').addEventListener('change', e => {
+    const f = e.target.files[0];
+    if (f) loadPDF(i, f);
+  });
+
+  div.querySelector('.slot-remove').addEventListener('click', e => {
+    e.stopPropagation();
+    state[i] = null;
+    buildSlot(i);
+    updateUI();
+  });
+
+  /* insert at correct position */
+  if (slotsEl.children[i]) {
+    slotsEl.insertBefore(div, slotsEl.children[i]);
+  } else {
+    slotsEl.appendChild(div);
+  }
+}
+
+function getSlot(i) { return slotsEl.children[i]; }
+
+/* ── load + render PDF page ──────────────────────────────── */
+async function loadPDF(index, file) {
+  const slotEl = getSlot(index);
+  slotEl.querySelector('.slot-loading').style.display = 'flex';
+
+  try {
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const page = await pdf.getPage(1);
+
+    const scale = 3;
+    const vp = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width  = vp.width;
+    canvas.height = vp.height;
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+
+    state[index] = { file, rawCanvas: canvas };
+    const n = state.filter(Boolean).length;
+    state[index].croppedDataURL = processCanvas(canvas, +thrInput.value, cellAR(n));
+
+    slotEl.querySelector('.slot-loading').style.display = 'none';
+    slotEl.querySelector('.slot-preview').src = state[index].croppedDataURL;
+    slotEl.querySelector('.slot-filename').textContent = file.name;
+    slotEl.classList.add('has-file');
+
+  } catch(err) {
+    slotEl.querySelector('.slot-loading').style.display = 'none';
+    slotEl.querySelector('.slot-label').textContent = 'Błąd wczytywania PDF';
+    console.error(err);
+  }
+
+  updateUI();
+}
+
+/* ── crop white border → returns canvas ─────────────────── */
+function cropCanvas(src, threshold) {
+  const w = src.width, h = src.height;
+  const { data } = src.getContext('2d').getImageData(0, 0, w, h);
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      if (data[p] < threshold || data[p+1] < threshold || data[p+2] < threshold) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x0 > x1 || y0 > y1) return src;
+  const pad = 6;
+  x0 = Math.max(0, x0-pad); y0 = Math.max(0, y0-pad);
+  x1 = Math.min(w-1, x1+pad); y1 = Math.min(h-1, y1+pad);
+  const cw = x1-x0+1, ch = y1-y0+1;
+  const out = document.createElement('canvas');
+  out.width = cw; out.height = ch;
+  out.getContext('2d').drawImage(src, x0, y0, cw, ch, 0, 0, cw, ch);
+  return out;
+}
+
+/* ── rotate canvas 90° clockwise ────────────────────────── */
+function rotate90(src) {
+  const out = document.createElement('canvas');
+  out.width = src.height; out.height = src.width;
+  const ctx = out.getContext('2d');
+  ctx.translate(out.width, 0);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(src, 0, 0);
+  return out;
+}
+
+/* ── cell aspect ratio (width/height) for n items on A4 landscape */
+function cellAR(n) {
+  // A4 landscape: 297 × 210 mm (minus ~12mm total margins)
+  const pw = 285, ph = 198;
+  if (n === 1) return pw / ph;
+  if (n === 2) return (pw / 2) / ph;
+  return (pw / 2) / (ph / 2);
+}
+
+/* ── crop + auto-rotate to maximise fill, return dataURL ─── */
+function processCanvas(raw, threshold, ar) {
+  const cropped = cropCanvas(raw, threshold);
+  const iw = cropped.width, ih = cropped.height;
+  // coverage = min(cellW/imgW, cellH/imgH); cell normalised to ar×1
+  const covNormal  = Math.min(ar / iw, 1 / ih);
+  const covRotated = Math.min(ar / ih, 1 / iw);
+  const oriented = covRotated > covNormal ? rotate90(cropped) : cropped;
+  return oriented.toDataURL('image/png');
+}
+
+/* ── threshold slider ────────────────────────────────────── */
+thrInput.addEventListener('input', () => {
+  thrOut.value = thrInput.value;
+  const t = +thrInput.value;
+  const n = state.filter(Boolean).length;
+  for (let i = 0; i < MAX; i++) {
+    if (!state[i]) continue;
+    state[i].croppedDataURL = processCanvas(state[i].rawCanvas, t, cellAR(n));
+    getSlot(i).querySelector('.slot-preview').src = state[i].croppedDataURL;
+  }
+});
+
+/* ── UI state ────────────────────────────────────────────── */
+function updateUI() {
+  const n = state.filter(Boolean).length;
+  btnPrint.disabled = n === 0;
+  statusEl.textContent = n === 0
+    ? 'Wgraj co najmniej 1 plik PDF'
+    : `${n} z ${MAX} slotów wypełnionych — gotowe do druku`;
+}
+
+/* ── print ───────────────────────────────────────────────── */
+btnPrint.addEventListener('click', () => {
+  const filled = state.filter(Boolean);
+  if (!filled.length) return;
+
+  const n = filled.length;
+  const cols = n <= 2 ? n : 2;
+  const rows = Math.ceil(n / cols);
+  const ar = cellAR(n);
+
+  const printArea = document.getElementById('print-area');
+  printArea.innerHTML = '';
+  printArea.style.cssText = `
+    display: grid;
+    grid-template-columns: repeat(${cols}, 1fr);
+    grid-template-rows: repeat(${rows}, 1fr);
+    gap: 4mm;
+    width: 100%;
+    height: 100vh;
+  `;
+
+  filled.forEach(s => {
+    const cell = document.createElement('div');
+    cell.className = 'print-cell';
+    const img = document.createElement('img');
+    img.src = processCanvas(s.rawCanvas, +thrInput.value, ar);
+    cell.appendChild(img);
+    printArea.appendChild(cell);
+  });
+
+  setTimeout(() => {
+    window.print();
+    setTimeout(() => { printArea.style.display = 'none'; }, 600);
+  }, 80);
+});
+</script>
+</body>
+</html>
